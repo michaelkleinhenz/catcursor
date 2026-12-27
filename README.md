@@ -53,3 +53,7 @@ Tested in headless Wayland sessions of GNOME 46 and 50. 45, 47, 48 and 49 are en
 Mutter doesn't pass scroll events over Wayland windows to extensions. The cat infers them: a mouse or touchpad was used, but neither the position nor a button changed. The scroll direction is therefore only known over the shell itself.
 
 `gjs -m tools/render-preview.js DIR` renders the animations without GNOME Shell.
+
+## License
+
+[MIT](LICENSE)
