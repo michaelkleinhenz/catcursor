@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <enum id="org.gnome.shell.extensions.catcursor.coat">
+    <value nick="black" value="0"/>
+    <value nick="orange" value="1"/>
+  </enum>
+  <schema id="org.gnome.shell.extensions.catcursor" path="/org/gnome/shell/extensions/catcursor/">
+    <key name="coat" enum="org.gnome.shell.extensions.catcursor.coat">
+      <default>'black'</default>
+      <summary>Which cat to show</summary>
+    </key>
+    <key name="size" type="i">
+      <range min="32" max="200"/>
+      <default>64</default>
+      <summary>Height of the cat in pixels</summary>
+    </key>
+    <key name="show-hotspot" type="b">
+      <default>true</default>
+      <summary>Mark the exact click position with a small dot</summary>
+    </key>
+    <key name="show-special-pointers" type="b">
+      <default>true</default>
+      <summary>Also show the system pointer for text, resize and similar shapes</summary>
+    </key>
+    <key name="hide-in-fullscreen" type="b">
+      <default>true</default>
+      <summary>Use the normal pointer on monitors with a fullscreen window</summary>
+    </key>
+    <key name="react-to-shake" type="b">
+      <default>true</default>
+      <summary>Purr or fall over when the pointer is shaken</summary>
+    </key>
+    <key name="rest-delay" type="i">
+      <range min="5" max="600"/>
+      <default>20</default>
+      <summary>Seconds without pointer activity before the cat lies down</summary>
+    </key>
+  </schema>
+</schemalist>

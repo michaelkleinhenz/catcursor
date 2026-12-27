@@ -1,0 +1,8 @@
+{
+    "uuid": "catcursor@michaelkleinhenz.github.io",
+    "name": "Cat Cursor",
+    "description": "Replaces the mouse pointer with a small animated cat that walks, taps, rolls, purrs and falls asleep.",
+    "url": "https://github.com/michaelkleinhenz/catcursor",
+    "settings-schema": "org.gnome.shell.extensions.catcursor",
+    "shell-version": ["45", "46", "47", "48", "49", "50"]
+}
