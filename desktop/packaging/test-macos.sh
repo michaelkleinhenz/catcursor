@@ -29,7 +29,9 @@ case "compare":
     let (width, height, empty) = pixels(a[2]), (_, _, picture) = pixels(a[3])
     let area = Double(width) / Double(NSScreen.main!.frame.width) * Double(height) / Double(NSScreen.main!.frame.height)
     var changed = 0, fur = 0, box = [Int.max, Int.max, 0, 0]
-    for i in stride(from: width * 40 * 4, to: picture.count, by: 4) { // below the menu bar
+    // Skips the top, where macOS shows a tip after clicks on the desktop.
+    let skipped = height * 190 / Int(NSScreen.main!.frame.height)
+    for i in stride(from: width * skipped * 4, to: picture.count, by: 4) {
         let d = (0..<3).map { abs(Int(picture[i + $0]) - Int(empty[i + $0])) }.reduce(0, +)
         if d > 6 {
             changed += 1
@@ -56,10 +58,6 @@ case "click":
     post(CGEvent(mouseEventSource: nil, mouseType: up, mouseCursorPosition: here, mouseButton: button))
     usleep(300000)
     for down in [true, false] { post(CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)) } // Escape closes menus
-case "windows":
-    for w in CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as! [[String: Any]] {
-        print("window:", w["kCGWindowOwnerName"] ?? "", "layer", w["kCGWindowLayer"] ?? "", w["kCGWindowBounds"] ?? "")
-    }
 default:
     for _ in 0..<Int(a[2])! {
         post(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -3, wheel2: 0, wheel3: 0))
@@ -99,14 +97,10 @@ menu() { # menu SUBMENU ITEM, or menu ITEM
     path="menu item \"${2:-$1}\" of menu 1 of "
     [ $# = 2 ] && path="${path}menu item \"$1\" of menu 1 of "
     osascript -e "tell application \"System Events\" to tell process \"catcursor\"" \
-        -e "click menu bar item 1 of menu bar 2" -e "delay 0.5" \
-        -e "click ${path}menu bar item 1 of menu bar 2" -e "end tell" > /dev/null
+        -e "click menu bar item 1 of menu bar 1" -e "delay 0.5" \
+        -e "click ${path}menu bar item 1 of menu bar 1" -e "end tell" > /dev/null
     sleep 1
 }
-sw_vers -productVersion | sed 's/^/window: macOS /'
-"$mouse" windows | tr -d '\n' | sed 's/window:/\nwindow:/g'; echo
-osascript -e 'tell application "System Events" to tell process "catcursor" to get {name, role description, description} of every UI element' 2>&1 | sed 's/^/window: elements /'
-osascript -e 'tell application "System Events" to tell process "catcursor" to get {name, description} of every menu bar item of every menu bar' 2>&1 | sed 's/^/window: items /'
 menu Coat Black
 check "the menu changes the coat" "grep -q 'coat = black' '$settings'"
 menu "Distance to pointer" None
