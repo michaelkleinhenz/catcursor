@@ -22,6 +22,19 @@ function Shot($name) {
     $picture = New-Object System.Drawing.Bitmap $size.Width, $size.Height
     [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $size)
     $picture.Save((Join-Path (Resolve-Path $Out) "$name.png"))
+    $picture
+}
+# Compares two screenshots: the orange cat has to be there, and only the cat.
+function CheckPicture($name, $empty, $picture) {
+    $changed = 0; $fur = 0
+    for ($x = 0; $x -lt $picture.Width; $x++) {
+        for ($y = 0; $y -lt $picture.Height - 60; $y++) {
+            $p = $picture.GetPixel($x, $y)
+            if ($p.ToArgb() -ne $empty.GetPixel($x, $y).ToArgb()) { $changed++ }
+            if ([Math]::Abs($p.R - 240) + [Math]::Abs($p.G - 143) + [Math]::Abs($p.B - 51) -lt 12) { $fur++ }
+        }
+    }
+    Check "$name is on screen ($fur of $changed changed pixels are fur)" ($fur -gt 1000 -and $changed -lt 25000)
 }
 # How many pixels the system's arrow paints; none while it is replaced.
 function ArrowPixels {
@@ -35,7 +48,7 @@ function ArrowPixels {
     foreach ($x in 0..47) { foreach ($y in 0..47) { if ($picture.GetPixel($x, $y).ToArgb() -ne [System.Drawing.Color]::Red.ToArgb()) { $count++ } } }
     $count
 }
-function Move($x, $y, $dx, $dy, $steps) {
+function MoveMouse($x, $y, $dx, $dy, $steps) {
     [Native]::SetCursorPos($x, $y) | Out-Null
     for ($i = 0; $i -lt $steps; $i++) { [Native]::mouse_event(1, $dx, $dy, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 15 }
 }
@@ -48,12 +61,13 @@ function Seen($pattern) { (Get-Content $log -Raw) -match $pattern }
 $before = ArrowPixels
 $settings = Join-Path $env:APPDATA "CatCursor\settings.txt"
 New-Item -ItemType Directory -Force (Split-Path $settings) | Out-Null
-"size = 96`nrest_delay = 5" | Set-Content $settings
+$empty = Shot "empty"
+"coat = orange`nsize = 96`nrest_delay = 5" | Set-Content $settings
 
 $app = Start-Process $Exe -ArgumentList "--log", "`"$log`"" -PassThru
 Start-Sleep 3
 Check "starts" (-not $app.HasExited)
-Move 300 300 6 2 40; Start-Sleep -Milliseconds 300; Shot "walk"
+MoveMouse 300 300 6 2 40; Start-Sleep -Milliseconds 300; CheckPicture "the walking cat" $empty (Shot "walk")
 Check "walks" (Seen "Walk cat=True|Walk cat=true")
 Check "replaces the arrow" ((ArrowPixels) -eq 0 -and $before -gt 0)
 foreach ($b in @(@(2, 4, "LeftPaw"), @(8, 16, "RightPaw"), @(32, 64, "BothPaws"))) {
@@ -62,11 +76,14 @@ foreach ($b in @(@(2, 4, "LeftPaw"), @(8, 16, "RightPaw"), @(32, 64, "BothPaws")
     Check $b[2] (Seen $b[2])
 }
 foreach ($i in 1..6) { [Native]::mouse_event(0x800, 0, 0, -120, [IntPtr]::Zero); Start-Sleep -Milliseconds 80 }
-Shot "roll"; Start-Sleep 1
+Shot "roll" | Out-Null; Start-Sleep 1
 Check "rolls" (Seen "Roll")
-Start-Sleep 12; Shot "sleep"
+Start-Sleep 12; CheckPicture "the sleeping cat" $empty (Shot "sleep")
 Check "sleeps" (Seen "Sleep")
 Check "logs no errors" (-not (Seen "error:"))
+
+Write-Output "--- log of the first run"; Get-Content $log
+Write-Output "memory: $([int]((Get-Process -Id $app.Id).WorkingSet64 / 1MB)) MB, processor time: $((Get-Process -Id $app.Id).TotalProcessorTime.TotalSeconds) s"
 
 # A crash must not leave the user without a pointer.
 Stop-Process -Id $app.Id -Force
@@ -78,10 +95,10 @@ Check "no process is left over" (-not (Get-Process catcursor -ErrorAction Silent
 "size = 96`ndistance = 40`nshow_system_pointer = true`ncoat = orange" | Set-Content $settings
 $app = Start-Process $Exe -ArgumentList "--log", "`"$log`"" -PassThru
 Start-Sleep 2
-Move 300 300 6 2 40; Start-Sleep 1; Shot "distance"
+MoveMouse 300 300 6 2 40; Start-Sleep 1; CheckPicture "the cat at a distance" $empty (Shot "distance")
 Check "keeps the arrow if asked to" ((ArrowPixels) -eq $before -and (Seen "system_pointer=true"))
 Stop-Process -Id $app.Id -Force
 Remove-Item $settings
 
-Write-Output "--- log of the second run"; Get-Content $log
+Write-Output "--- log"; Get-Content $log
 if ($script:failed) { exit 1 }
