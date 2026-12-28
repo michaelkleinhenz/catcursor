@@ -12,8 +12,12 @@ const CAMERA = 0.46; // camera elevation in radians
 const CE = cos(CAMERA);
 const SE = sin(CAMERA);
 
-// Canvas around the hotspot, in units: left/right, above, below.
-export const EXTENT = {side: 1.75, up: 2.05, down: 1.65};
+// The standing cat as a circle around its body, seen from its own origin.
+export const BODY = {x: 0, y: -0.55, radius: 0.75};
+
+// Canvas around the hotspot, in units: left/right, above, below. Measured over
+// all animations and directions (2.15, 2.25, 1.88), plus some room for blending.
+export const EXTENT = {side: 2.35, up: 2.45, down: 2.05};
 
 export const COATS = {
     black: {
@@ -769,8 +773,10 @@ export function paintEffects(cr, name, t, cat, hot, ctx) {
 const mixColour = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 
 // A small ring that marks the exact click position.
+export const HOTSPOT_RADIUS = 0.062;
+
 export function paintHotspot(cr) {
-    for (const [r, colour] of [[0.062, PAPER], [0.04, INK], [0.02, GOLD]]) {
+    for (const [r, colour] of [[HOTSPOT_RADIUS, PAPER], [0.04, INK], [0.02, GOLD]]) {
         rgb(cr, colour);
         cr.newSubPath();
         cr.arc(0, 0, r, 0, TAU);
@@ -778,10 +784,10 @@ export function paintHotspot(cr) {
     }
 }
 
-// Paints one complete frame. The context's origin is the hotspot and one unit
-// is `unit` pixels.
+// Paints one complete frame. The context's origin is the front of the cat (see
+// hotspotOffset) and one unit is `unit` pixels.
 export function paintFrame(cr, unit, frame) {
-    const {pose, heading, coat, name, t, ctx, dot} = frame;
+    const {pose, heading, coat, name, t, ctx} = frame;
     const off = hotspotOffset(heading);
     cr.save();
     cr.scale(unit, unit);
@@ -792,8 +798,6 @@ export function paintFrame(cr, unit, frame) {
     if (ctx?.loading && name !== 'loading')
         paintEffects(cr, 'loading', ctx.clock ?? t, cat, off, ctx);
     cr.restore();
-    if (dot)
-        paintHotspot(cr);
     cr.restore();
 }
 

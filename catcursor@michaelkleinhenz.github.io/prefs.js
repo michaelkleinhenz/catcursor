@@ -1,5 +1,6 @@
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
+import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
@@ -21,6 +22,7 @@ export default class CatCursorPreferences extends ExtensionPreferences {
             const row = new Adw.SwitchRow({title, subtitle});
             settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
             parent.add(row);
+            return row;
         };
         const number = (parent, key, title, subtitle, lower, upper, step) => {
             const row = new Adw.SpinRow({
@@ -43,9 +45,15 @@ export default class CatCursorPreferences extends ExtensionPreferences {
         number(look, 'size', 'Size', 'Height in pixels', 32, 200, 4);
 
         const pointing = group('Pointing');
-        toggle(pointing, 'show-hotspot', 'Mark click position', 'A small dot in front of the cat');
-        toggle(pointing, 'show-special-pointers', 'Keep text and resize pointers',
+        const system = toggle(pointing, 'show-system-pointer', 'Show normal mouse pointer',
+            'Always, together with the cat');
+        number(pointing, 'distance', 'Distance', 'Pixels between pointer and cat', 0, 300, 5);
+        const dot = toggle(pointing, 'show-hotspot', 'Mark click position', 'A small dot at the exact spot');
+        const special = toggle(pointing, 'show-special-pointers', 'Keep text and resize pointers',
             'Shows the system pointer next to the cat when its shape matters');
+        // Both only matter while the normal pointer is hidden.
+        for (const row of [dot, special])
+            system.bind_property('active', row, 'sensitive', GObject.BindingFlags.SYNC_CREATE | GObject.BindingFlags.INVERT_BOOLEAN);
         toggle(pointing, 'hide-in-fullscreen', 'Normal pointer in fullscreen', 'For games and videos');
 
         const behaviour = group('Behaviour');

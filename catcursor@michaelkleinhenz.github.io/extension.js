@@ -6,8 +6,12 @@ import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extension
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Volume from 'resource:///org/gnome/shell/ui/status/volume.js';
 
-import {ANIMATIONS, DURATION, EXTENT, HOLD, easing, mix, paintFrame} from './cat.js';
+import {
+    ANIMATIONS, BODY, DURATION, EXTENT, HOLD, HOTSPOT_RADIUS,
+    easing, hotspotOffset, mix, paintFrame, paintHotspot,
+} from './cat.js';
 import {ShakeDetector} from './gestures.js';
+import {Leash} from './leash.js';
 import {NativePointer, PointerInput} from './system.js';
 
 const TAU = 2 * Math.PI;
@@ -16,6 +20,7 @@ const SIT_AFTER = 4;            // s without pointer activity
 const SLEEP_AFTER = 4;          // s of lying down
 const LIVE_INTERVAL = 16;       // ms between steps while something happens
 const CALM_INTERVAL = 80;       // ... and while the cat rests
+const WALK_AROUND = 5;          // rad/s around the pointer, near screen edges
 const LOADING_LIMIT = 15;       // s, in case an app never reports it is ready
 
 const seconds = () => GLib.get_monotonic_time() / 1e6;
@@ -26,6 +31,7 @@ class CatCursor {
         this._pointer = new NativePointer();
         this._input = new PointerInput(this._pointer.tracker);
         this._shake = new ShakeDetector();
+        this._leash = new Leash();
         this._idleMonitor = global.backend.get_core_idle_monitor();
 
         this._now = seconds();
@@ -48,11 +54,16 @@ class CatCursor {
 
         this._area = new St.DrawingArea({reactive: false, visible: false, name: 'catCursor'});
         this._area.connect('repaint', () => this._paint());
+        this._dotArea = new St.DrawingArea({reactive: false, visible: false, name: 'catCursorDot'});
+        this._dotArea.connect('repaint', () => this._paintDot());
         // Directly on the stage, because menus raise themselves within uiGroup.
         global.stage.add_child(this._area);
+        global.stage.add_child(this._dotArea);
         global.stage.connectObject('child-added', (stage, child) => {
-            if (child !== this._area)
+            if (child !== this._area && child !== this._dotArea) {
                 stage.set_child_above_sibling(this._area, null);
+                stage.set_child_above_sibling(this._dotArea, null);
+            }
         }, this);
 
         this._settings.connectObject('changed', () => this._loadSettings(), this);
@@ -79,6 +90,7 @@ class CatCursor {
         const s = this._settings;
         this._coat = s.get_string('coat');
         this._dot = s.get_boolean('show-hotspot');
+        this._system = s.get_boolean('show-system-pointer');
         this._special = s.get_boolean('show-special-pointers');
         this._hideFullscreen = s.get_boolean('hide-in-fullscreen');
         this._reactToShake = s.get_boolean('react-to-shake');
@@ -86,13 +98,20 @@ class CatCursor {
 
         this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         this._unit = s.get_int('size') * this._scale / UNITS_PER_HEIGHT;
+        this._distance = s.get_int('distance') * this._scale;
         this._origin = {
             x: Math.ceil(EXTENT.side * this._unit),
             y: Math.ceil(EXTENT.up * this._unit),
         };
         this._area.set_size(2 * this._origin.x, this._origin.y + Math.ceil(EXTENT.down * this._unit));
+        this._dotSize = Math.ceil(HOTSPOT_RADIUS * this._unit) + 1;
+        this._dotArea.set_size(2 * this._dotSize, 2 * this._dotSize);
         this._place();
         this._area.queue_repaint();
+        this._dotArea.queue_repaint();
+        // Wake up, in case the cat rests and has to move or change its looks.
+        if (this._interval)
+            this._goLive();
     }
 
     _watchVolume() {
@@ -136,26 +155,26 @@ class CatCursor {
         this._updateVisibility();
     }
 
+    _monitor() {
+        const {x, y} = this._input;
+        return Main.layoutManager.monitors.find(m =>
+            x >= m.x && x < m.x + m.width && y >= m.y && y < m.y + m.height);
+    }
+
     _updateVisibility() {
         const shape = this._pointer.shape();
         let visible = !this._suspended && shape !== 'hidden' && !this._input.isTouch &&
             !Main.magnifier.isActive(); // the magnifier draws its own pointer
         if (visible && this._hideFullscreen) {
-            const monitor = Main.layoutManager.monitors.find(m =>
-                this._input.x >= m.x && this._input.x < m.x + m.width &&
-                this._input.y >= m.y && this._input.y < m.y + m.height);
-            visible = !monitor?.inFullscreen || Main.overview.visible;
+            visible = !this._monitor()?.inFullscreen || Main.overview.visible;
         }
-        const native = !visible || (this._special && shape === 'special');
+        const native = !visible || this._system || (this._special && shape === 'special');
         if (native)
             this._pointer.show();
         else
             this._pointer.hide();
-        if (this._nativeShown !== native) {
-            this._nativeShown = native;
-            this._area.queue_repaint();
-        }
         this._area.visible = visible;
+        this._dotArea.visible = visible && this._dot && !native;
     }
 
     /* ---- clock ---- */
@@ -220,7 +239,9 @@ class CatCursor {
 
         this._updateVisibility();
         this._decide(input, moved, held);
+        this._keepDistance(dt);
         this._turn(dt);
+        this._place();
 
         // Advance the walk and roll cycles.
         const stride = this._speed / this._unit;
@@ -261,11 +282,46 @@ class CatCursor {
             this._headingGoal = Math.atan2(this._track.y, this._track.x);
     }
 
+    // Without a distance, the pointer is at the front of the cat. With one, the
+    // cat's body is towed around, and it is free to turn on the spot.
     _place() {
         const [point] = this._pointer.tracker.get_pointer();
-        this._area.set_position(
-            Math.round(point.x) - this._origin.x,
-            Math.round(point.y) - this._origin.y);
+        this._dotArea.set_position(
+            Math.round(point.x) - this._dotSize, Math.round(point.y) - this._dotSize);
+
+        let {x, y} = point;
+        if (this._distance > 0) {
+            const front = hotspotOffset(this._heading);
+            this._leash.follow(point, this._leashLength());
+            x = this._leash.x + (front.x - BODY.x) * this._unit;
+            y = this._leash.y + (front.y - BODY.y) * this._unit;
+        }
+        this._area.set_position(Math.round(x) - this._origin.x, Math.round(y) - this._origin.y);
+    }
+
+    // From the pointer to the middle of the cat; the setting counts to its fur.
+    _leashLength() {
+        return this._distance + BODY.radius * this._unit;
+    }
+
+    _keepDistance(dt) {
+        const monitor = this._distance > 0 && this._area.visible && this._monitor();
+        if (!monitor)
+            return;
+        const margin = BODY.radius * this._unit;
+        const direction = this._leash.stayInside(this._input, this._leashLength(), {
+            left: monitor.x + margin, right: monitor.x + monitor.width - margin,
+            top: monitor.y + margin, bottom: monitor.y + monitor.height - margin,
+        }, WALK_AROUND * dt);
+        if (direction !== null) {
+            this._lastMove = this._now;
+            this._liveUntil = this._now + 0.6;
+            this._speed = Math.max(this._speed, WALK_AROUND * this._leashLength());
+            this._headingGoal = direction;
+        } else if (this._now - this._lastMove > 0.3) {
+            // At rest, the cat watches the pointer.
+            this._headingGoal = Math.atan2(this._input.y - this._leash.y, this._input.x - this._leash.x);
+        }
     }
 
     _turn(dt) {
@@ -407,10 +463,16 @@ class CatCursor {
         const cr = this._area.get_context();
         if (this._frame) {
             cr.translate(this._origin.x, this._origin.y);
-            paintFrame(cr, this._unit, {
-                ...this._frame, coat: this._coat, dot: this._dot && !this._nativeShown,
-            });
+            paintFrame(cr, this._unit, {...this._frame, coat: this._coat});
         }
+        cr.$dispose();
+    }
+
+    _paintDot() {
+        const cr = this._dotArea.get_context();
+        cr.translate(this._dotSize, this._dotSize);
+        cr.scale(this._unit, this._unit);
+        paintHotspot(cr);
         cr.$dispose();
     }
 
@@ -427,6 +489,7 @@ class CatCursor {
         this._input.destroy();
         this._pointer.destroy();
         this._area.destroy();
+        this._dotArea.destroy();
     }
 }
 

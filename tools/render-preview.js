@@ -35,7 +35,7 @@ for (let f = 0; f < FPS * SECONDS; f++) {
         cr.translate(x + CELL * 0.3, y + CELL * 0.86);
         paintFrame(cr, UNIT, {
             pose: ANIMATIONS[name](DURATION[name] ? Math.min(t, DURATION[name]) : t, ctx),
-            heading: LEFT, coat, name, t, ctx, dot: false,
+            heading: LEFT, coat, name, t, ctx,
         });
         cr.restore();
         cr.setSourceRGB(0.25, 0.25, 0.27);

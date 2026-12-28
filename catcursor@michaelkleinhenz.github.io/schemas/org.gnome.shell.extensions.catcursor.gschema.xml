@@ -14,6 +14,15 @@
       <default>64</default>
       <summary>Height of the cat in pixels</summary>
     </key>
+    <key name="distance" type="i">
+      <range min="0" max="300"/>
+      <default>0</default>
+      <summary>Gap between the pointer and the cat in pixels, 0 puts the pointer at the front of the cat</summary>
+    </key>
+    <key name="show-system-pointer" type="b">
+      <default>false</default>
+      <summary>Always show the normal mouse pointer together with the cat</summary>
+    </key>
     <key name="show-hotspot" type="b">
       <default>true</default>
       <summary>Mark the exact click position with a small dot</summary>
