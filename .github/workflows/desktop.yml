@@ -1,0 +1,52 @@
+name: Windows and macOS app
+
+on:
+  push:
+    paths: [desktop/**, .github/workflows/desktop.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: desktop
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - name: Try it on the desktop
+        shell: pwsh
+        run: packaging/test-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CatCursor-Windows
+          path: desktop/target/release/catcursor.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-windows
+          path: desktop/target/test
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: packaging/macos.sh
+      - name: Try it on the desktop
+        run: packaging/test-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CatCursor-macOS
+          path: desktop/target/CatCursor-macOS.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-macos
+          path: desktop/target/test
