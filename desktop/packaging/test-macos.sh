@@ -50,6 +50,8 @@ case "click":
     post(CGEvent(mouseEventSource: nil, mouseType: down, mouseCursorPosition: here, mouseButton: button))
     usleep(60000)
     post(CGEvent(mouseEventSource: nil, mouseType: up, mouseCursorPosition: here, mouseButton: button))
+    usleep(300000)
+    for down in [true, false] { post(CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)) } // Escape closes menus
 default:
     for _ in 0..<Int(a[2])! {
         post(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -3, wheel2: 0, wheel3: 0))
@@ -84,7 +86,27 @@ check "sleeps" "grep -q Sleep '$log'"
 check "logs no errors" "! grep -q error: '$log'"
 check "still runs" "kill -0 $app"
 ps -o %cpu=,rss= -p $app | sed 's/^/cpu and memory (KB): /'
-kill $app
+
+menu() { # menu SUBMENU ITEM, or menu ITEM
+    path="menu item \"${2:-$1}\" of menu 1 of "
+    [ $# = 2 ] && path="${path}menu item \"$1\" of menu 1 of "
+    osascript -e "tell application \"System Events\" to tell process \"catcursor\"" \
+        -e "click menu bar item 1 of menu bar 2" -e "delay 0.5" \
+        -e "click ${path}menu bar item 1 of menu bar 2" -e "end tell" > /dev/null
+    sleep 1
+}
+menu Coat Black
+check "the menu changes the coat" "grep -q 'coat = black' '$settings'"
+menu "Distance to pointer" None
+check "the menu changes the distance" "grep -q 'distance = 0' '$settings'"
+menu "Start at login"
+agent="$HOME/Library/LaunchAgents/io.github.michaelkleinhenz.catcursor.plist"
+check "start at login writes a valid file" "plutil -lint -s '$agent'"
+menu "Start at login"
+check "and removes it again" "[ ! -e '$agent' ]"
+menu "Quit Cat Cursor"
+check "quits from the menu" "! kill -0 $app 2>/dev/null"
+kill $app 2>/dev/null
 
 echo "--- log"; cat "$log"
 echo "--- stderr"; cat "$out/stderr.txt"

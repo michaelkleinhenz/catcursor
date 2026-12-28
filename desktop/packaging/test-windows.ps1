@@ -13,6 +13,9 @@ public static class Native {
     [DllImport("user32.dll")] public static extern IntPtr LoadCursorW(IntPtr module, IntPtr id);
     [DllImport("user32.dll")] public static extern bool DrawIcon(IntPtr dc, int x, int y, IntPtr icon);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string type, string title);
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
 }
 "@
 [Native]::SetProcessDPIAware() | Out-Null
@@ -52,6 +55,19 @@ function MoveMouse($x, $y, $dx, $dy, $steps) {
     [Native]::SetCursorPos($x, $y) | Out-Null
     for ($i = 0; $i -lt $steps; $i++) { [Native]::mouse_event(1, $dx, $dy, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 15 }
 }
+# Opens the tray menu like a right click on the icon does, then presses keys.
+function UseMenu([byte[]]$keys) {
+    $tray = [Native]::FindWindowW("tray_icon_app", [NullString]::Value)
+    [Native]::PostMessageW($tray, 6002, [IntPtr]::Zero, [IntPtr]0x204) | Out-Null
+    Start-Sleep 1
+    foreach ($key in $keys) {
+        [Native]::keybd_event($key, 0, 0, [IntPtr]::Zero); [Native]::keybd_event($key, 0, 2, [IntPtr]::Zero)
+        Start-Sleep -Milliseconds 400
+        if ($key -eq $keys[-2]) { Shot "menu" | Out-Null }
+    }
+    Start-Sleep 1
+}
+$up, $right, $down, $enter = 0x26, 0x27, 0x28, 0x0D
 $script:failed = $false
 function Check($name, $ok) {
     if ($ok) { Write-Output "ok      $name" } else { Write-Output "FAILED  $name"; $script:failed = $true }
@@ -97,7 +113,26 @@ $app = Start-Process $Exe -ArgumentList "--log", "`"$log`"" -PassThru
 Start-Sleep 2
 MoveMouse 300 300 6 2 40; Start-Sleep 1; CheckPicture "the cat at a distance" $empty (Shot "distance")
 Check "keeps the arrow if asked to" ((ArrowPixels) -eq $before -and (Seen "system_pointer=true"))
-Stop-Process -Id $app.Id -Force
+UseMenu $down, $right, $enter
+Check "the menu changes the coat" ((Get-Content $settings -Raw) -match "coat = black")
+UseMenu $down, $down, $down, $right, $enter
+Check "the menu changes the distance" ((Get-Content $settings -Raw) -match "distance = 0")
+
+$cover = Start-Process pwsh -PassThru -ArgumentList "-NoProfile", "-Command", @"
+Add-Type -AssemblyName System.Windows.Forms
+`$form = New-Object System.Windows.Forms.Form -Property @{ FormBorderStyle = 'None'; WindowState = 'Maximized'; TopMost = `$true }
+`$form.Add_Shown({ `$form.Activate() })
+`$form.ShowDialog()
+"@
+Start-Sleep 5; MoveMouse 400 300 4 2 20; Shot "fullscreen" | Out-Null
+Stop-Process -Id $cover.Id; Start-Sleep 1
+Check "leaves fullscreen windows alone" (Seen "cat=false")
+Check "comes back afterwards" ((Get-Content $log)[-1] -match "cat=true")
+
+UseMenu $up, $enter
+Check "quits from the menu" $app.HasExited
+Check "arrow is there after quitting" ((ArrowPixels) -eq $before)
+if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
 Remove-Item $settings
 
 Write-Output "--- log"; Get-Content $log
